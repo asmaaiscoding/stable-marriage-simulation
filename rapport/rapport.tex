@@ -1,0 +1,927 @@
+% =====================================================================
+%  Rapport — Projet « Algorithme du mariage stable »
+%  Module « Aide à la décision », 2026-2027
+%  Compilation : xelatex rapport.tex (deux fois) ou tectonic rapport.tex
+%  (compatible Overleaf avec le compilateur XeLaTeX)
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{fontspec}
+\usepackage[french]{babel}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs,multirow,array,tabularx}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage[ruled,vlined,linesnumbered]{algorithm2e}
+\SetKwInput{Entree}{Entrées}
+\SetKwInput{Sortie}{Sortie}
+\SetKwFor{TantQue}{tant que}{faire}{fin}
+\SetKwFor{PourChaque}{pour chaque}{faire}{fin}
+\SetKw{Retourner}{retourner}
+\renewcommand{\algorithmcfname}{Algorithme}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\setlist{itemsep=2pt,topsep=4pt}
+\captionsetup{font=small,labelfont=bf}
+
+\newtheorem{definition}{Définition}
+\newtheorem{propriete}{Propriété}
+\newcommand{\pref}{\succ}
+\newcommand{\aff}{\mu}
+
+\title{\textbf{Analyse de l'algorithme du mariage stable}\\[4pt]
+\large Projet du module « Aide à la décision » — 2026-2027}
+\author{Asmaa Nouali\\\small Enseignante : Souhila Kaci}
+\date{1\textsuperscript{er} décembre 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Ce projet étudie l'algorithme d'acceptation différée de Gale et Shapley appliqué à
+l'affectation d'élèves dans des établissements de capacité limitée. Nous avons
+implémenté en Python
+(i) un générateur aléatoire de préférences dont la corrélation est paramétrable,
+(ii) l'algorithme dans ses deux variantes (élèves proposants ou établissements proposants),
+ainsi que l'algorithme de Boston comme point de comparaison,
+(iii) une mesure de satisfaction unique, fondée sur les rangs, applicable aux élèves comme aux
+établissements, et agrégée par les opérateurs vus en cours (utilitariste, égalitariste, leximin).
+Cinq plans d'expériences (30 répétitions chacun, graines fixées) montrent que le côté proposant
+n'a une influence forte que lorsque les préférences sont peu corrélées et le marché
+équilibré, et que le gain apparent de l'algorithme de Boston pour les élèves se paie par
+de très nombreuses envies justifiées. Nous proposons enfin une extension du système qui
+intègre les représentations compactes des préférences du cours (logiques pondérées,
+énoncés comparatifs conditionnels, CP-nets) en amont de l'algorithme, et nous en
+analysons l'impact sur l'algorithme et sur la complexité.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Introduction}
+% =====================================================================
+
+Affecter des élèves à des établissements (lycées, formations du supérieur), des internes à
+des hôpitaux ou des étudiants à des logements pose toujours le même problème : chaque
+participant a des préférences sur ceux de l'autre côté, les places sont limitées, et
+l'on veut un résultat à la fois efficace, équitable et difficile à manipuler. Gale et
+Shapley~\cite{gale1962} ont proposé en 1962 l'\emph{algorithme d'acceptation différée},
+qui calcule une affectation \emph{stable}, c'est-à-dire sans couple qui aurait
+intérêt à se former en dehors de l'affectation. Ce travail et ses applications ont valu le
+prix Nobel d'économie 2012 à L.~Shapley et A.~Roth.
+
+Conformément à l'énoncé, nous avons :
+\begin{enumerate}
+  \item implémenté un générateur de préférences aléatoires pour les élèves et les établissements (section~\ref{sec:generation}) ;
+  \item implémenté l'algorithme du mariage stable (section~\ref{sec:algo}) ;
+  \item proposé et intégré une méthode de mesure de la satisfaction des deux côtés (section~\ref{sec:satisfaction}) ;
+  \item testé le programme sur de nombreux jeux de données (sections~\ref{sec:implementation} et~\ref{sec:experiences}) ;
+  \item proposé, sans l'implémenter, une extension intégrant les représentations compactes des préférences vues en cours (section~\ref{sec:extension}).
+\end{enumerate}
+La section~\ref{sec:cadre} fixe les notations, qui reprennent celles du cours
+« Algorithmes d'affectation ». La section~\ref{sec:discussion} discute les limites
+du travail.
+
+% =====================================================================
+\section{Cadre formel}\label{sec:cadre}
+% =====================================================================
+
+\subsection{Données du problème}
+
+On considère un ensemble d'élèves $I=\{i_1,\dots,i_n\}$ et un ensemble d'établissements
+(ou écoles) $S=\{s_1,\dots,s_m\}$. Comme dans le cours, chaque école $s$ a une
+\emph{capacité d'accueil} $q_s\in\mathbb{N}$.
+\begin{itemize}
+  \item Chaque élève $i$ soumet une liste ordonnée de \emph{vœux}, par exemple
+  $i_1 : (s_2, s_1, s_3)$. C'est un ordre strict $\pref_i$ sur les écoles qu'il juge
+  acceptables : $s_2 \pref_{i_1} s_1 \pref_{i_1} s_3$.
+  \item Chaque école $s$ classe les élèves selon des \emph{critères de priorité}, par exemple
+  $s_1 : (i_1, i_3, i_2)$. C'est un ordre strict $\pref_s$ sur les élèves acceptables. L'énoncé parle de
+  \emph{préférences des établissements} : les deux termes désignent ici le même objet.
+\end{itemize}
+Dans le vocabulaire de la partie~1 du cours, chaque agent dispose d'une représentation
+\emph{ordinale} de ses préférences, sous la forme d'un \emph{ordre complet} : chaque strate de la
+partition bien ordonnée $(E_1,\dots,E_k)$ ne contient qu'un élément. Une liste peut être
+\emph{tronquée} : une école absente de la liste d'un élève est \emph{inacceptable} pour lui,
+qui préfère alors rester non affecté, et réciproquement. On note $r_i(s)$ le rang (à partir de 1) de $s$
+dans la liste de $i$ et $r_s(i)$ le rang de $i$ dans la liste de $s$.
+
+\subsection{Affectation et stabilité}
+
+\begin{definition}[Affectation]
+Une affectation est une application $\aff : I \to S\cup\{\varnothing\}$ ($\aff(i)=\varnothing$ :
+$i$ n'est pas affecté). Elle est \emph{réalisable} si chaque élève est affecté à une école
+qu'il juge acceptable et qui le juge acceptable, et si $|\aff^{-1}(s)|\le q_s$ pour toute école $s$.
+\end{definition}
+
+\begin{definition}[Paire bloquante, envie justifiée, stabilité]
+Un couple mutuellement acceptable $(i,s)$ est une \emph{paire bloquante} de $\aff$ si
+$s\pref_i \aff(i)$ (toute école acceptable est préférée à $\varnothing$) et si, de plus :
+\begin{itemize}
+  \item soit $s$ est pleine et préfère $i$ à l'un de ses admis : il s'agit d'une \emph{envie justifiée}, au sens du
+  critère d'équité du cours (« respect des priorités ») ;
+  \item soit $s$ a encore une place libre : il s'agit d'un \emph{gaspillage}.
+\end{itemize}
+Une affectation est \emph{stable} si elle est réalisable et sans paire bloquante.
+\end{definition}
+
+Lorsque $q_s=1$ pour tout $s$ et $n=m$, on retrouve le problème historique du
+\emph{mariage stable}. Le cas général « plusieurs-à-un » est celui de l'affectation scolaire
+présentée en cours, et c'est celui que nous traitons ; le mariage un-pour-un en est un cas
+particulier, étudié à part dans l'expérience~E4.
+
+\subsection{Critères normatifs}
+
+Le cours évalue un algorithme d'affectation selon trois critères :
+\emph{efficacité} (on ne peut pas améliorer le sort d'un élève sans détériorer celui d'un autre),
+\emph{équité} (pas d'envie justifiée) et \emph{non-manipulabilité} (déclarer ses vraies
+préférences est la meilleure stratégie). Aucun algorithme ne satisfait les trois à la fois.
+L'acceptation différée garantit l'équité et la non-manipulabilité pour les élèves, au prix d'une
+perte d'efficacité. L'algorithme de Boston, très répandu, ne garantit aucun des trois
+critères. Nos indicateurs (section~\ref{sec:satisfaction}) mesurent ces trois aspects.
+
+% =====================================================================
+\section{Génération aléatoire des préférences}\label{sec:generation}
+% =====================================================================
+
+\subsection{Modèle « popularité + bruit »}
+
+Tirer chaque liste uniformément au hasard (toutes les permutations équiprobables) est le
+modèle classique, mais il est peu réaliste : dans la réalité, certains établissements sont
+demandés par presque tout le monde, et ce sont souvent les mêmes élèves qui sont
+prioritaires partout (bons résultats scolaires). Or c'est précisément cette
+\emph{concurrence} qui rend l'affectation difficile. Nous utilisons donc un modèle à deux
+paramètres de corrélation :
+\begin{itemize}
+  \item chaque école $s$ reçoit une \emph{popularité} commune $P_s\sim\mathcal U(0,1)$ ; l'élève $i$
+  lui attribue l'utilité $u_i(s)=\alpha\,P_s+(1-\alpha)\,\varepsilon_{is}$, où le bruit individuel
+  $\varepsilon_{is}\sim\mathcal U(0,1)$ est indépendant, puis classe les écoles par utilité décroissante ;
+  \item symétriquement, chaque élève reçoit une \emph{note} commune $N_i\sim\mathcal U(0,1)$, et
+  l'école $s$ le classe selon $v_s(i)=\beta\,N_i+(1-\beta)\,\eta_{si}$.
+\end{itemize}
+Les deux cas extrêmes s'interprètent facilement :
+\begin{itemize}
+  \item $\alpha=0$ redonne le modèle uniforme (préférences indépendantes) ;
+  \item $\alpha=1$ donne à tous les élèves la même liste (« liste maîtresse »), et de même pour $\beta$ côté écoles.
+\end{itemize}
+Les utilités ne servent qu'à \emph{construire} des ordres : l'algorithme et les mesures
+n'utilisent que les rangs, conformément au caractère ordinal des préférences.
+
+\subsection{Autres paramètres et reproductibilité}
+
+Le nombre total de places vaut $\rho\cdot n$, où $\rho$ est le rapport offre/demande. Ces places
+sont réparties le plus également possible entre les $m$ écoles (les capacités diffèrent d'au plus 1).
+Les listes des élèves peuvent être tronquées à leurs $k$ premiers vœux, comme sur une plateforme
+qui limite le nombre de vœux. Tous les tirages passent par un générateur pseudo-aléatoire
+local initialisé par une graine explicite (\texttt{random.Random(graine)}) : une même graine
+redonne exactement la même instance, ce que vérifient les tests.
+
+% =====================================================================
+\section{L'algorithme d'acceptation différée}\label{sec:algo}
+% =====================================================================
+
+\subsection{Principe et pseudo-code}
+
+Nous suivons exactement la présentation du cours. À l'étape~1, chaque élève candidate à son
+premier vœu ; chaque école accepte \emph{temporairement} les mieux classés dans la limite de ses
+places et rejette les autres. À l'étape~$k$, les élèves rejetés à l'étape précédente candidatent
+à leur vœu suivant ; chaque école examine \emph{conjointement} ses admis temporaires et les
+nouveaux candidats, garde les meilleurs et rejette les autres. L'algorithme s'arrête quand plus
+aucun élève n'est rejeté (algorithme~\ref{alg:ad}).
+
+\begin{algorithm}[ht]
+\caption{Acceptation différée, élèves proposants}\label{alg:ad}
+\Entree{élèves $I$, écoles $S$, capacités $(q_s)$, vœux $(\pref_i)$, priorités $(\pref_s)$}
+\Sortie{une affectation stable $\aff$}
+$A_s \leftarrow \emptyset$ pour toute école $s$ \tcp*{admis temporaires}
+$C \leftarrow \{i\in I : i \text{ a au moins un vœu}\}$ \tcp*{candidats de l'étape}
+\TantQue{$C\neq\emptyset$}{
+  \PourChaque{$i\in C$}{$i$ candidate à son meilleur vœu $s$ non encore tenté\;}
+  $R\leftarrow\emptyset$\;
+  \PourChaque{école $s$ ayant reçu des candidatures $N_s$}{
+     $T \leftarrow A_s \cup \{i\in N_s : i \text{ acceptable pour } s\}$\;
+     $A_s \leftarrow$ les $q_s$ meilleurs de $T$ selon $\pref_s$\;
+     $R \leftarrow R \cup (N_s\cup T)\setminus A_s$ \tcp*{rejetés}
+  }
+  $C\leftarrow \{i\in R : i \text{ a encore des vœux non tentés}\}$\;
+}
+\Retourner $\aff(i)=s$ si $i\in A_s$, $\varnothing$ sinon\;
+\end{algorithm}
+
+\paragraph{Variante « écoles proposantes ».} Les rôles sont échangés. À chaque étape, chaque
+école qui a des places libres fait une offre aux élèves suivants de sa liste, autant que de
+places libres. Chaque élève garde la meilleure offre reçue jusqu'ici, selon ses vœux, et rejette les
+autres. Une école dont l'offre est rejetée retrouve une place libre.
+
+\subsection{Déroulé sur l'exemple du cours}
+
+Sur l'exemple du cours ($i_1:(s_2,s_1,s_3)$, $i_2,i_3:(s_1,s_2,s_3)$ ;
+$s_1:(i_1,i_3,i_2)$, $s_2,s_3:(i_2,i_1,i_3)$ ; $q=1$), le programme (\texttt{python main.py exemple})
+reproduit la trace du cours :
+
+\begin{center}\small
+\begin{tabular}{clll}
+\toprule
+Étape & Candidatures & Décisions & Admis temporaires \\
+\midrule
+1 & $i_1\to s_2$ ; $i_2,i_3\to s_1$ & $s_1$ garde $i_3$, rejette $i_2$ & $(i_1,s_2),(i_3,s_1)$\\
+2 & $i_2\to s_2$ & $s_2$ garde $i_2$, rejette $i_1$ & $(i_2,s_2),(i_3,s_1)$\\
+3 & $i_1\to s_1$ & $s_1$ garde $i_1$, rejette $i_3$ & $(i_1,s_1),(i_2,s_2)$\\
+4 & $i_3\to s_2$ & $s_2$ garde $i_2$, rejette $i_3$ & idem\\
+5 & $i_3\to s_3$ & $s_3$ garde $i_3$ & $(i_1,s_1),(i_2,s_2),(i_3,s_3)$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Le cours regroupe nos étapes 4 et 5 sous une même « étape 4 », mais l'affectation finale est
+identique : $(i_1,s_1),(i_2,s_2),(i_3,s_3)$. L'algorithme de Boston donne
+$(i_1,s_2),(i_2,s_3),(i_3,s_1)$. Notre programme y détecte l'envie justifiée de $i_2$ envers $s_2$
+(prioritaire sur $i_1$) signalée dans le cours. Pour l'acceptation différée, il détecte l'échange
+mutuellement avantageux $i_1\leftrightarrow i_2$, qui illustre le « coût en efficacité » de la stabilité.
+
+\subsection{Propriétés}
+
+\begin{propriete}[Terminaison et coût]
+Chaque élève candidate au plus une fois à chaque école de sa liste. L'algorithme s'arrête donc
+après au plus $\sum_i |{\pref_i}| \le n\,m$ candidatures.
+\end{propriete}
+
+\begin{propriete}[Stabilité]
+L'affectation obtenue est stable.
+\end{propriete}
+\noindent\emph{Idée de preuve.} Supposons que $i$ préfère $s$ à $\aff(i)$. Comme $i$ candidate dans
+l'ordre de ses vœux, il a candidaté à $s$ et a été rejeté. À ce moment-là, $s$ était pleine
+avec des élèves tous prioritaires sur $i$. Or l'ensemble des admis d'une école ne fait que
+s'améliorer (on remplace un admis seulement par un meilleur) et une école pleine le reste. À la
+fin, $s$ est donc pleine d'élèves prioritaires sur $i$ : $(i,s)$ n'est pas bloquante.\hfill$\square$
+
+\begin{propriete}[Optimalité et non-manipulabilité~\cite{gale1962,dubins1981,roth1982}]
+Parmi toutes les affectations stables, celle des élèves proposants est la \emph{meilleure pour
+chaque élève}, et la variante écoles proposantes est la \emph{pire pour chaque élève}. Aucun élève
+(ni groupe d'élèves) ne peut obtenir mieux en déclarant de fausses préférences lorsque les
+élèves proposent. En revanche, aucun mécanisme stable n'est non manipulable pour les
+écoles dès que $q_s>1$~\cite{roth1985}.
+\end{propriete}
+
+\begin{propriete}[« Hôpitaux ruraux »~\cite{roth1986}]
+Toutes les affectations stables affectent le même ensemble d'élèves et remplissent chaque école
+avec le même nombre d'élèves.
+\end{propriete}
+
+Ces propriétés sont vérifiées expérimentalement par nos tests (section~\ref{sec:implementation}).
+
+\subsection{Complexité}
+
+Le nombre de candidatures est borné par $\sum_i|{\pref_i}|\le nm$. Grâce aux tables de rangs
+inversés calculées une fois pour toutes ($r_s(i)$ accessible en $O(1)$), comparer deux candidats
+coûte $O(1)$. Notre implémentation privilégie la lisibilité : à chaque étape, une école trie ses
+admis et ses nouveaux candidats. Avec une file de priorité par école, on obtiendrait
+$O(nm\log q_{\max})$, et $O(n^2)$ dans le cas un-pour-un. La mémoire utilisée est de
+$O(nm)$ pour stocker les listes.
+
+\subsection{L'algorithme de Boston (point de comparaison)}
+
+À l'étape $k$, les élèves non encore affectés candidatent à leur $k$-ième vœu. Chaque école
+accepte \emph{définitivement} les meilleurs candidats dans la limite des places restantes.
+Nous l'avons implémenté pour mesurer concrètement ce que coûtent ses défauts.
+
+% =====================================================================
+\section{Mesure de la satisfaction}\label{sec:satisfaction}
+% =====================================================================
+
+\subsection{Exigences}
+
+Nous voulions une mesure :
+\begin{itemize}
+  \item \emph{ordinale}, car les agents ne fournissent que des classements ; nous n'utilisons donc que les rangs ;
+  \item \emph{normalisée} dans $[0,1]$, pour comparer des instances de tailles différentes et
+  comparer élèves et établissements ;
+  \item qui traite \emph{explicitement} la non-affectation et les places vides ;
+  \item qui s'applique \emph{aussi aux établissements}, qui reçoivent un ensemble d'élèves et non
+  un seul partenaire.
+\end{itemize}
+
+\subsection{Satisfaction individuelle : une formule unique}
+
+Considérons un agent de capacité $q$ qui a $L$ partenaires possibles : pour un élève, $q=1$ et
+$L=m$ ; pour une école $s$, $q=q_s$ et $L=n$. Soient $r_1<r_2<\dots$ les rangs, dans sa liste,
+des partenaires obtenus. Une place non pourvue compte comme le rang $L+1$, c'est-à-dire « pire que
+tout partenaire acceptable ». Avec $q'=\min(q,L)$, on pose
+\begin{equation}\label{eq:sat}
+\boxed{\;S=\frac{1}{q'}\sum_{k=1}^{q'}\left(1-\frac{r_k-k}{L+1-k}\right)\;}
+\end{equation}
+\paragraph{Justification.} Le $k$-ième meilleur partenaire obtenu ne peut pas avoir un rang
+meilleur que $k$. La quantité $r_k-k\ge0$ est donc son \emph{retard} par rapport à l'idéal, et
+$L+1-k$ est le retard maximal possible. Chaque place reçoit ainsi un score entre 0 et 1, et $S$ est la
+moyenne sur les places. On en déduit :
+\begin{itemize}
+  \item $S=1$ si et seulement si l'agent obtient exactement ses $q'$ premiers choix, et $S=0$ si
+  et seulement si aucune place n'est pourvue ;
+  \item pour un élève, $S=1-\frac{r-1}{m}$ : le premier vœu donne $1$, le dernier
+  $1/m$, et la non-affectation $0$. C'est un \emph{score de Borda} normalisé (partie~4 du cours) :
+  chaque rang gagné vaut la même chose ;
+  \item pour une école, $S$ diminue quand elle admet des élèves moins prioritaires ou laisse des
+  places vides. Il ne dépend que de l'ensemble des admis, ce qui correspond à l'hypothèse de
+  préférences « responsives » de la littérature~\cite{roth1985}.
+\end{itemize}
+
+\paragraph{Exemple.} Sur l'exemple du cours avec l'acceptation différée ($m=n=3$), $i_1$ et $i_2$
+obtiennent leur 2\textsuperscript{e} vœu ($S=2/3$), et $i_3$ son 3\textsuperscript{e} ($S=1/3$).
+$s_1$ et $s_2$ obtiennent leur premier choix ($S=1$), et $s_3$ son dernier ($S=1/3$).
+
+\subsection{Satisfaction collective : les opérateurs d'agrégation du cours}
+
+Pour passer des satisfactions individuelles à une satisfaction collective, nous reprenons les
+opérateurs d'agrégation de la fusion d'informations (partie~3). Ils s'y appliquent à des
+distances ; ici, la « distance » à l'idéal d'un agent vaut $1-S$.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+Indicateur & Interprétation et lien avec le cours\\
+\midrule
+moyenne des $S$ & point de vue \emph{utilitariste} : équivaut à la somme $d_\Sigma$ (« tendance majoritaire »)\\
+minimum des $S$ & point de vue \emph{égalitariste} : sort du plus mal loti, équivaut à $d_{MAX}$\\
+leximin & \emph{MAX généralisé} ($d_{GMAX}$) : on trie les vecteurs de satisfaction et on les compare lexicographiquement, en partant du plus mal loti ; sert à comparer deux affectations\\
+écart-type, indice de Gini & dispersion : \emph{équité de la répartition} (0 = tout le monde est également satisfait)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Ces scores sont complétés par des indicateurs descriptifs plus parlants pour le lecteur :
+\begin{itemize}
+  \item côté élèves : rang moyen du vœu obtenu, pire rang, pourcentage de premiers vœux, de vœux dans le
+  top 3 et de non-affectés ;
+  \item côté écoles : rang moyen des admis dans leurs priorités et taux de remplissage.
+\end{itemize}
+
+\subsection{Indicateurs normatifs}
+
+Pour rattacher la satisfaction aux critères du cours, chaque affectation est aussi évaluée par :
+\begin{itemize}
+  \item le \emph{nombre de paires bloquantes}, séparé en envies justifiées et gaspillages (équité) ;
+  \item le \emph{nombre d'échanges mutuellement avantageux} : paires d'élèves qui gagneraient
+  tous les deux à échanger leurs places, comme $i_1$ et $i_2$ dans le cours. C'est une borne
+  inférieure de la perte d'efficacité, car seuls les échanges bilatéraux sont comptés ;
+  \item pour l'acceptation différée, le fait que les deux variantes donnent ou non la
+  \emph{même} affectation. Si c'est le cas, l'affectation stable est \emph{unique}, car les deux
+  variantes en sont les deux extrêmes, et le côté proposant n'a aucune influence.
+\end{itemize}
+
+% =====================================================================
+\section{Implémentation et validation}\label{sec:implementation}
+% =====================================================================
+
+\subsection{Choix techniques}
+
+Le code est écrit en Python~3.10. Le cœur n'utilise que la bibliothèque standard, et
+matplotlib sert uniquement aux figures. Ce choix favorise la lisibilité : chaque fonction suit
+pas à pas la description du cours. Le code est organisé en modules courts et commentés :
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+Module & Rôle\\
+\midrule
+\texttt{modele.py} & classe \texttt{Instance} : validation, tables de rangs inversés, import/export JSON\\
+\texttt{generation.py} & générateur « popularité + bruit », exemple du cours\\
+\texttt{acceptation\_differee.py} & Gale-Shapley, élèves ou écoles proposants, trace optionnelle\\
+\texttt{boston.py} & algorithme de Boston\\
+\texttt{verification.py} & réalisabilité, paires bloquantes, échanges avantageux\\
+\texttt{satisfaction.py} & formule~\eqref{eq:sat}, agrégations, leximin, Gini\\
+\texttt{experiences.py} & plans d'expériences, export CSV, figures\\
+\texttt{main.py} & ligne de commande (\texttt{exemple}, \texttt{generer}, \texttt{resoudre}, \texttt{experiences})\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Les instances sont lues et écrites en JSON, dans un format proche de la notation du cours. Les
+résultats sont exportés en CSV : une ligne par exécution, plus un résumé avec moyennes et
+écarts-types.
+
+\subsection{Validation de l'exactitude}
+
+L'exactitude de l'algorithme est vérifiée à trois niveaux :
+\begin{enumerate}
+  \item \textbf{Exemple du cours.} Les affectations des trois algorithmes sont comparées à celles
+  du cours, ainsi que l'envie justifiée de Boston, la manipulation profitable de $i_2$ sous Boston et
+  l'échange avantageux $i_1\leftrightarrow i_2$.
+  \item \textbf{Contrôle systématique.} \emph{Chaque} affectation produite pendant les
+  expériences, et environ 1\,700 autres dans les tests, est vérifiée : elle doit être réalisable et sans paire
+  bloquante. Le programme s'arrête sinon.
+  \item \textbf{Force brute.} Sur 250 petites instances aléatoires ($n\le5$, $m\le3$, capacités de 0
+  à 2, listes tronquées des deux côtés), on énumère \emph{toutes} les affectations réalisables
+  et on vérifie que :
+  \begin{itemize}
+    \item les deux variantes sont stables ;
+    \item la variante élèves est la meilleure affectation stable pour chaque élève, et la variante écoles la pire ;
+    \item le théorème des hôpitaux ruraux est respecté.
+  \end{itemize}
+  Un dernier test essaie, pour chaque élève de 40 instances, \emph{toutes} les listes possibles
+  (permutations et troncatures) et vérifie qu'aucun mensonge n'est profitable.
+\end{enumerate}
+Les 25 tests (\texttt{python -m unittest}) s'exécutent en environ une seconde.
+
+% =====================================================================
+\section{Expérimentations}\label{sec:experiences}
+% =====================================================================
+
+\subsection{Protocole}
+
+La configuration de référence compte $n=200$ élèves et $m=20$ écoles de 10 places ($\rho=1$),
+avec des listes complètes et des préférences moyennement corrélées ($\alpha=\beta=0{,}5$). Chaque
+expérience fait varier un seul paramètre (tableau~\ref{tab:plan}). Chaque configuration est
+répétée 30 fois avec les graines $0,\dots,29$. Nous donnons la moyenne $\pm$ l'écart-type sur
+ces 30 répétitions. Pour une graine donnée, les trois algorithmes sont appliqués \emph{à la
+même instance}, ce qui permet une comparaison appariée. L'ensemble se reproduit avec
+\texttt{python main.py experiences} (environ 6 minutes).
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{llll}
+\toprule
+ & Question & Paramètre varié & Valeurs\\
+\midrule
+E1 & influence de la corrélation & $\alpha=\beta$ & 0 ; 0,25 ; 0,5 ; 0,75 ; 1\\
+E2 & influence de l'offre / demande & $\rho=\sum q_s/n$ & 0,6 ; 0,8 ; 0,9 ; 1 ; 1,1 ; 1,25 ; 1,5 ; 2\\
+E3 & passage à l'échelle & $n$ (avec $m=n/10$) & 10 à 2000\\
+E4 & mariage un-pour-un & $n=m$, $q_s=1$, $\alpha=\beta=0$ & 5 à 500\\
+E5 & listes tronquées & nombre de vœux $k$ & 1 ; 2 ; 3 ; 5 ; 10 ; 20\\
+\bottomrule
+\end{tabular}
+\caption{Plan d'expériences (30 répétitions par configuration, soit 1\,020 instances et 3\,060 exécutions).}\label{tab:plan}
+\end{table}
+
+\subsection{Configuration de référence}
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{lccc}
+\toprule
+Indicateur & AD-élèves & AD-écoles & Boston\\
+\midrule
+\multicolumn{4}{l}{\emph{Élèves}}\\
+Satisfaction moyenne & 0,753 $\pm$ 0,026 & 0,740 $\pm$ 0,024 & 0,814 $\pm$ 0,016\\
+Satisfaction minimale & 0,122 $\pm$ 0,069 & 0,078 $\pm$ 0,033 & 0,067 $\pm$ 0,032\\
+Rang moyen obtenu & 5,95 & 6,20 & 4,73\\
+Premier vœu (\%) & 15,5 & 15,4 & 37,1\\
+Top 3 (\%) & 38,6 & 38,0 & 54,3\\
+Indice de Gini & 0,159 & 0,172 & 0,141\\
+\multicolumn{4}{l}{\emph{Établissements}}\\
+Satisfaction moyenne & 0,703 $\pm$ 0,016 & 0,717 $\pm$ 0,013 & 0,564 $\pm$ 0,012\\
+Rang moyen des admis & 63,3 & 60,6 & 90,1\\
+\multicolumn{4}{l}{\emph{Critères normatifs et coût}}\\
+Envies justifiées & 0 & 0 & 366 $\pm$ 45\\
+Échanges mutuellement avantageux & 167 $\pm$ 56 & 215 $\pm$ 63 & 0\\
+Leximin élèves : pire que AD-élèves & — & 23/30 & 23/30\\
+Même affectation que AD-élèves & — & 7/30 & 0/30\\
+Nombre de propositions & 1\,190 & 1\,731 & 945\\
+Nombre d'étapes & 56 & 136 & 20\\
+\bottomrule
+\end{tabular}
+\caption{Configuration de référence ($n=200$, $m=20$, $q_s=10$, $\alpha=\beta=0{,}5$), 30 répétitions.}\label{tab:ref}
+\end{table}
+
+Le tableau~\ref{tab:ref} illustre déjà les principaux enseignements :
+\begin{itemize}
+  \item \textbf{Les deux variantes de l'acceptation différée sont proches}, mais l'ordre prévu par la théorie est
+  respecté : AD-élèves favorise les élèves (0,753 contre 0,740) et AD-écoles les établissements
+  (0,717 contre 0,703). Pour les élèves, AD-écoles n'est jamais meilleure au sens du leximin : elle est pire
+  dans 23 instances sur 30 et identique dans les 7 autres.
+  \item \textbf{Boston semble meilleur pour les élèves en moyenne} (0,814 et 37\,\% de premiers vœux).
+  Mais il est moins bon pour le plus mal loti (minimum 0,067), pire au sens du leximin dans 23 cas sur 30,
+  beaucoup moins bon pour les établissements (0,564), et surtout il viole massivement les
+  priorités : 366 envies justifiées en moyenne, pour 200 élèves. De plus, cette comparaison
+  suppose que les élèves déclarent sincèrement leurs préférences sous Boston, ce qui n'est pas leur
+  intérêt (section~\ref{sec:discussion}).
+  \item \textbf{La stabilité a un coût en efficacité} : environ 170 paires d'élèves gagneraient toutes deux à
+  échanger leurs places sous AD-élèves. Ce coût est le prix de l'équité. Boston n'en a aucun,
+  car il est Pareto-efficace par rapport aux préférences \emph{déclarées}~\cite{abdulkadiroglu2003}.
+\end{itemize}
+
+\subsection{E1 — Influence de la corrélation des préférences}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{f1_correlation_satisfaction.pdf}
+\caption{Satisfaction moyenne des élèves et des établissements selon la corrélation $\alpha=\beta$ (barres : écart-type).}\label{fig:f1}
+\end{figure}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{f2_stabilite_efficacite.pdf}
+\caption{À gauche : envies justifiées créées par Boston. À droite : échanges mutuellement avantageux (coût en efficacité).}\label{fig:f2}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{La corrélation fait chuter la satisfaction} (figure~\ref{fig:f1}). Avec des préférences indépendantes
+  ($\alpha=0$), les élèves se répartissent naturellement : sous AD-élèves, 61\,\% obtiennent leur premier vœu et
+  la satisfaction moyenne atteint 0,968. Quand tout le monde veut les mêmes écoles ($\alpha=1$), la
+  concurrence est maximale : la satisfaction moyenne tombe à 0,525, qui est la moyenne de
+  $1-(r-1)/m$ quand les 20 rangs sont équitablement remplis.
+  \item \textbf{Le côté proposant compte surtout quand les préférences sont indépendantes.} À $\alpha=0$, passer
+  des élèves proposants aux écoles proposantes fait perdre 0,12 aux élèves (rang moyen 1,6 contre 4,1)
+  et gagner 0,21 aux écoles. Pour $\alpha\le0{,}25$, les deux variantes ne donnent \emph{jamais} la même
+  affectation (figure~\ref{fig:f8}). L'écart se réduit ensuite et disparaît complètement à $\alpha=1$. Avec
+  des listes maîtresses des deux côtés, l'affectation stable est unique : c'est la « dictature
+  sérielle », où l'élève de meilleure note choisit en premier, et les trois algorithmes coïncident.
+  \item \textbf{Côté établissements, AD-élèves est non monotone}. À $\alpha=0$, les élèves
+  obtiennent leur premier vœu, mais les écoles reçoivent des élèves « au hasard » dans leurs
+  priorités (0,677). Une légère corrélation ($\alpha=0{,}25$) aligne un peu les intérêts (0,781).
+  \item \textbf{Les envies justifiées de Boston} (figure~\ref{fig:f2}) passent de 56 à 738 quand $\alpha$ passe de 0 à 0,75 :
+  plus la concurrence est forte, plus « tout miser sur le premier vœu » pénalise les élèves
+  prioritaires qui ne l'ont pas fait. À $\alpha=1$, les envies tombent à 0, car Boston
+  coïncide alors avec l'acceptation différée.
+\end{itemize}
+
+\subsection{E2 — Rapport offre / demande}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{f3_capacite.pdf}
+\caption{Influence du nombre de places par élève $\rho$.}\label{fig:f3}
+\end{figure}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.92\linewidth]{f8_unicite.pdf}
+\caption{Proportion des instances où AD-élèves et AD-écoles donnent la même affectation, autrement dit où l'affectation stable est unique.}\label{fig:f8}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{L'offre et la demande fixent le rapport de force} (figure~\ref{fig:f3}). Avec 60\,\% de places, 40\,\% des élèves restent non
+  affectés. C'est inévitable, puisque les listes sont complètes et que toutes les places sont prises.
+  La satisfaction des élèves vaut alors 0,41, tandis que les écoles, qui choisissent parmi beaucoup de
+  candidats, sont très satisfaites (0,90). Avec deux fois plus de places que d'élèves, c'est
+  l'inverse : 0,95 pour les élèves et 0,31 pour les écoles, qui ne peuvent remplir que la moitié de
+  leurs places (une place vide compte 0).
+  \item \textbf{Un léger déséquilibre suffit à neutraliser le côté proposant.} C'est le résultat
+  le plus frappant (figure~\ref{fig:f8}). Les différences entre AD-élèves et AD-écoles se concentrent
+  en $\rho=1$ (0,753 contre 0,740). Elles deviennent négligeables dès $\rho=0{,}9$ ou $1{,}1$
+  (0,638 contre 0,636 ; 0,806 contre 0,806). L'affectation stable est unique dans seulement 23\,\%
+  des instances pour $\rho=1$, contre 57\,\% pour $\rho=0{,}9$, 73\,\% pour $\rho=1{,}1$ et jusqu'à 80\,\% pour $\rho=2$.
+  Cela confirme le résultat théorique d'Ashlagi, Kanoria et Leshno~\cite{ashlagi2017} : sur les
+  marchés aléatoires déséquilibrés, l'ensemble des affectations stables est presque réduit à un point.
+\end{itemize}
+
+\subsection{E3 — Passage à l'échelle}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{f4_taille.pdf}
+\caption{Nombre de propositions et temps d'exécution (échelles logarithmiques) ; $m=n/10$, $\alpha=\beta=0{,}5$.}\label{fig:f4}
+\end{figure}
+
+Le nombre de propositions reste bien en dessous de la borne $nm$ : pour $n=2000$, on compte
+environ 87\,000 propositions pour 400\,000 possibles (figure~\ref{fig:f4}). Il croît à peu près
+comme $n^2$, ce qui est cohérent avec $nm=n^2/10$. L'implémentation traite 2\,000 élèves et
+200 écoles en environ 0,3 s (AD-élèves). AD-écoles est plus lente, car elle demande beaucoup
+plus d'étapes : 2\,950 contre 680. Les temps dépendent de la machine ; c'est pourquoi le nombre
+de propositions est l'indicateur de coût que nous privilégions. Les indicateurs de satisfaction
+restent stables quand $n$ augmente (environ 0,75 à 0,79 pour les élèves) : ils sont bien normalisés.
+
+\subsection{E4 — Mariage un-pour-un et comparaison avec la théorie}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.62\linewidth]{f5_mariage_theorie.pdf}
+\caption{Rang moyen obtenu par le côté proposant et par le côté receveur (mariage stable avec préférences uniformes), comparé à $\ln n$ et $n/\ln n$.}\label{fig:f5}
+\end{figure}
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{rrrrr}
+\toprule
+$n$ & rang moyen des proposants & $\ln n$ & rang moyen des receveurs & $n/\ln n$\\
+\midrule
+10 & 2,49 & 2,30 & 3,51 & 4,34\\
+50 & 4,04 & 3,91 & 12,49 & 12,78\\
+100 & 5,03 & 4,61 & 20,32 & 21,71\\
+200 & 5,78 & 5,30 & 35,28 & 37,75\\
+500 & 7,02 & 6,21 & 72,10 & 80,46\\
+\bottomrule
+\end{tabular}
+\caption{Mariage stable ($q_s=1$, $n=m$, préférences uniformes), AD-élèves, 30 répétitions.}\label{tab:pittel}
+\end{table}
+
+Pittel~\cite{pittel1989} a montré que, pour des préférences uniformes, le côté proposant obtient en
+moyenne un partenaire de rang $\approx\ln n$ et le côté receveur un partenaire de rang
+$\approx n/\ln n$. Nos mesures suivent exactement ces ordres de grandeur (figure~\ref{fig:f5} et
+tableau~\ref{tab:pittel}). Ce résultat valide à la fois l'implémentation et le générateur. Il
+montre aussi que, dans le mariage un-pour-un, l'asymétrie entre proposants et receveurs est
+\emph{énorme}. Pour $n=500$, les proposants obtiennent en moyenne leur 7\textsuperscript{e}
+choix et les receveurs leur 72\textsuperscript{e}. AD-écoles produit l'effet symétrique : rang
+moyen de 75 pour les élèves et de 7 pour les écoles.
+
+\subsection{E5 — Listes de vœux tronquées}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{f6_troncature.pdf}
+\caption{Effet de la limitation du nombre de vœux ($n=200$, $m=20$, $\rho=1$, $\alpha=\beta=0{,}5$).}\label{fig:f6}
+\end{figure}
+
+Limiter le nombre de vœux laisse de nombreux élèves sans affectation alors qu'il reste des places
+(figure~\ref{fig:f6}) :
+\begin{itemize}
+  \item avec un seul vœu, 63\,\% des élèves ne sont pas affectés ;
+  \item avec 5 vœux, ils sont encore 32\,\% ;
+  \item avec 10 vœux, 10\,\%.
+\end{itemize}
+Les deux variantes de l'acceptation différée deviennent presque identiques : l'affectation stable
+est unique dans 97\,\% des instances pour $k\le3$, contre 23\,\% avec des listes complètes. Boston laisse
+systématiquement un peu plus d'élèves non affectés : 34\,\% contre 32\,\% pour $k=5$. Un élève refusé
+à son premier vœu arrive trop tard sur ses vœux suivants, déjà remplis. Avec des listes courtes,
+les élèves ont donc intérêt à inclure des vœux « sûrs ». Sous Boston, cela devient même une stratégie
+de manipulation.
+
+\subsection{Distribution des rangs}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.85\linewidth]{f7_distribution_rangs.pdf}
+\caption{Pourcentage d'élèves obtenant leur vœu de rang $r$ (configuration de référence, $30\times200$ élèves).}\label{fig:f7}
+\end{figure}
+
+La figure~\ref{fig:f7} montre l'effet « premier vœu » de Boston : 37\,\% des élèves l'obtiennent, contre
+15\,\% sous l'acceptation différée. Les deux variantes de l'acceptation différée ont des distributions très
+voisines, avec une queue légèrement plus lourde pour AD-écoles : 19\,\% des élèves au-delà du
+10\textsuperscript{e} vœu, contre 17\,\% pour AD-élèves.
+
+\subsection{Synthèse}
+
+\begin{enumerate}
+  \item L'acceptation différée produit toujours des affectations stables, et le côté proposant est
+  avantagé, comme le prévoit la théorie.
+  \item L'ampleur de cet avantage dépend fortement du marché :
+  \begin{itemize}
+    \item elle est énorme dans le mariage un-pour-un équilibré avec préférences indépendantes ;
+    \item elle est faible dès que les préférences sont corrélées ou que l'offre et la demande sont déséquilibrées.
+  \end{itemize}
+  Le choix du côté proposant (élèves en pratique) est donc surtout un choix de principe,
+  justifié par la non-manipulabilité pour les élèves.
+  \item La satisfaction des élèves et celle des établissements évoluent souvent en sens
+  opposé, par exemple selon l'offre et la demande ou selon le côté proposant. Une mesure qui ne regarde qu'un côté est trompeuse.
+  \item Boston obtient de meilleurs scores moyens si les élèves sont sincères. Mais il est
+  inéquitable (des centaines d'envies justifiées), moins bon pour le plus mal loti, et manipulable.
+\end{enumerate}
+
+% =====================================================================
+\section{Extension : représentations compactes des préférences}\label{sec:extension}
+% =====================================================================
+
+\subsection{Motivation}
+
+Notre système suppose que chaque élève classe \emph{toutes} les écoles qu'il juge acceptables, et que
+chaque école classe \emph{tous} les élèves. Avec des milliers de formations (cas de Parcoursup), c'est
+irréaliste : comme le souligne la partie~1 du cours, \emph{l'élicitation d'une relation de préférence
+est difficile}. Or les établissements ne sont pas des objets abstraits. Ils sont décrits par des
+\emph{variables}, par exemple la filière $F$, la ville $V$ et la présence d'un internat $Int$, et l'ensemble des
+établissements réels est un ensemble d'issues \emph{réalisables}
+\[\Omega\subseteq \mathrm{Dom}(F)\times\mathrm{Dom}(V)\times\mathrm{Dom}(Int).\]
+De même, les élèves sont décrits par
+des attributs (résultats, secteur géographique, situation sociale). Une représentation compacte permet
+d'exprimer quelques préférences \emph{générales}, au lieu d'un classement complet, et de laisser le
+système en déduire un ordre sur $\Omega$.
+
+\subsection{Architecture proposée}
+
+On ajoute au système une étape de \emph{compilation des préférences} en amont de l'algorithme,
+qui, lui, reste inchangé (figure~\ref{fig:archi}).
+
+\begin{figure}[ht]\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.9cm and 0.9cm, every node/.style={font=\small},
+  boite/.style={draw,rounded corners,align=center,minimum height=1.05cm,fill=blue!6},
+  neuve/.style={boite,fill=orange!15}, fl/.style={-{Stealth[length=2.5mm]},thick}]
+\node[neuve] (eli) {Élicitation\\compacte};
+\node[neuve,right=of eli] (comp) {Calcul du\\(pré)ordre sur $\Omega$};
+\node[neuve,right=of comp] (dep) {Départage\\des ex-aequo};
+\node[boite,right=of dep] (ad) {Acceptation\\différée};
+\node[boite,right=of ad] (sat) {Mesures de\\satisfaction};
+\draw[fl] (eli)--(comp); \draw[fl] (comp)--(dep); \draw[fl] (dep)--(ad); \draw[fl] (ad)--(sat);
+\node[below=0.2cm of comp,font=\scriptsize,align=center,text width=2.6cm] {pénalités, possibiliste, énoncés comparatifs, CP-net};
+\node[below=0.2cm of dep,font=\scriptsize,align=center,text width=2.6cm] {préordre $\to$ ordre strict ; ordre partiel $\to$ extension linéaire};
+\end{tikzpicture}}
+\caption{Intégration des représentations compactes : les modules en orange sont nouveaux ; l'algorithme d'affectation et les mesures sont réutilisés tels quels.}\label{fig:archi}
+\end{figure}
+
+\subsection{Exemple fil rouge côté élèves}
+
+Quatre établissements sont décrits par trois variables binaires, la filière (info/maths), la ville
+(Paris/Lyon) et l'internat (oui/non) :
+\begin{gather*}
+s_1=(\text{info},\text{Paris},\text{non}),\qquad s_2=(\text{info},\text{Lyon},\text{non}),\\
+s_3=(\text{maths},\text{Lyon},\text{oui}),\qquad s_4=(\text{maths},\text{Paris},\text{oui}).
+\end{gather*}
+
+\paragraph{(a) Logique des pénalités.} L'élève donne des formules pondérées par le « coût » de leur violation :
+$\Sigma=\{(\text{info},6),\ (\text{Paris},3),\ (\text{Lyon}\to\text{internat},2)\}$. La pénalité
+$p(\omega)$ d'une école est la somme des poids des formules qu'elle viole :
+$p(s_1)=0$, $p(s_2)=3+2=5$, $p(s_3)=6+3=9$, $p(s_4)=6$. Plus la pénalité est faible, plus l'école est
+préférée, d'où l'ordre $s_1\pref s_2\pref s_4\pref s_3$. Des égalités de pénalité sont possibles en général.
+
+\paragraph{(b) Logique possibiliste.} Avec $\Sigma=\{(\text{info},0{,}8),\ (\text{Paris},0{,}5),\ (\text{Lyon}\to\text{internat},0{,}3)\}$,
+on a $\pi(\omega)=1-\max\{a_i : \omega\not\models\varphi_i\}$, d'où $\pi(s_1)=1$, $\pi(s_2)=0{,}5$,
+$\pi(s_3)=\pi(s_4)=0{,}2$. On obtient le préordre $(\{s_1\},\{s_2\},\{s_3,s_4\})$. L'école $s_3$ viole deux
+formules et $s_4$ une seule, mais elles sont à égalité : seule compte la formule la plus importante
+violée. C'est l'effet de noyade vu en cours, qui produit beaucoup d'ex-aequo.
+
+\paragraph{(c) Énoncés comparatifs conditionnels, sémantique optimiste.} L'élève dit :
+« je préfère info à maths », « je préfère Paris à Lyon » et « à Lyon, je préfère avoir un internat ».
+On a donc $P=\{e_1: \text{info}\rhd\text{maths},\ e_2: \text{Paris}\rhd\text{Lyon},\ e_3: \text{Lyon}\wedge\text{oui}\rhd\text{Lyon}\wedge\text{non}\}$.
+Le cours note les énoncés $s_i$ ; nous les notons $e_j$ pour éviter la confusion avec les écoles. On a
+$L(e_1)=\{s_1,s_2\}$, $R(e_1)=\{s_3,s_4\}$ ; $L(e_2)=\{s_1,s_4\}$, $R(e_2)=\{s_2,s_3\}$ ;
+$L(e_3)=\{s_3\}$, $R(e_3)=\{s_2\}$. L'algorithme de spécificité minimale du cours se déroule ainsi :
+\begin{itemize}
+  \item seule $s_1$ n'apparaît dans aucun $R$, donc $E_1=\{s_1\}$, et $e_1$ et $e_2$, satisfaits, sont retirés ;
+  \item il reste $e_3$, d'où $E_2=\{s_3,s_4\}$ ;
+  \item enfin $E_3=\{s_2\}$.
+\end{itemize}
+Le résultat est $(\{s_1\},\{s_3,s_4\},\{s_2\})$. Selon la sémantique, $s_2$ peut donc être classée
+dernière alors qu'elle propose la filière préférée : le choix de la sémantique doit être expliqué
+aux utilisateurs.
+
+\paragraph{(d) CP-net.} La filière est indépendante (info $>$ maths) ; la ville dépend de la filière
+(info : Paris $>$ Lyon ; maths : Lyon $>$ Paris) ; l'internat dépend de la ville (Paris : non $>$ oui ;
+Lyon : oui $>$ non).
+
+\begin{center}
+\begin{tikzpicture}[node distance=2.3cm, every node/.style={font=\small},
+  var/.style={draw,circle,minimum size=0.8cm}, fl/.style={-{Stealth[length=2.3mm]},thick}]
+\node[var] (F) {$F$};
+\node[var,right=of F] (V) {$V$};
+\node[var,right=of V] (I) {$Int$};
+\draw[fl] (F)--(V); \draw[fl] (V)--(I);
+\node[below=0.15cm of F,align=center,font=\scriptsize] {info $>$ maths};
+\node[below=0.15cm of V,align=center,font=\scriptsize] {info : Paris $>$ Lyon\\maths : Lyon $>$ Paris};
+\node[below=0.15cm of I,align=center,font=\scriptsize] {Paris : non $>$ oui\\Lyon : oui $>$ non};
+\end{tikzpicture}
+\end{center}
+
+Par suites de « worsening flips » (changements d'une seule variable vers une valeur moins
+préférée), on obtient les relations suivantes :
+\begin{itemize}
+  \item $s_1\pref_N s_2$ (on change la ville sachant info) ;
+  \item $s_1$ est l'issue optimale, donc préférée à toutes les autres ;
+  \item $s_2\pref_N s_4$, via $(\text{maths},\text{Lyon},\text{non})$ puis $(\text{maths},\text{Paris},\text{non})$ ;
+  \item $s_3\pref_N s_4$ (on change la ville sachant maths).
+\end{itemize}
+En revanche, $s_2$ et $s_3$ sont \emph{incomparables} : aucune suite de changements défavorables ne
+mène de l'une à l'autre. On obtient un ordre \emph{partiel}, dont il faudra choisir une
+\emph{extension linéaire} : $s_1\pref s_2\pref s_3\pref s_4$ ou $s_1\pref s_3\pref s_2\pref s_4$.
+
+\subsection{Côté établissements : priorités compactes et fusion}
+
+Les priorités des écoles s'expriment naturellement par une base pondérée sur les attributs des
+élèves, par exemple $\{(\text{moyenne}\ge14,\ 0{,}9),\ (\text{secteur},\ 0{,}6),\ (\text{boursier},\ 0{,}3)\}$ en
+logique possibiliste. Une telle base est \emph{transparente} et traduit directement les « choix
+politiques » du cours. Elle produit cependant énormément d'ex-aequo, puisque tous les élèves de même profil
+sont à égalité. Lorsque plusieurs membres d'un jury expriment chacun leur base $K_1,\dots,K_p$, on peut
+les \emph{fusionner} avec les opérateurs de la partie~3 du cours :
+\begin{itemize}
+  \item distances de Hamming locales $d(\omega,K_j)$ ;
+  \item agrégation par $d_\Sigma$ (majorité), $d_{WS}$ (membres de poids différents), $d_{MAX}$ ou $d_{GMAX}$ (égalitaristes) ;
+  \item ou, pour des bases possibilistes, fusion par min, max ou produit.
+\end{itemize}
+On peut aussi agréger les classements des membres du jury par une règle de vote de la partie~4
+(Borda, Copeland). La propriété de non-associativité vue en cours impose de fusionner
+\emph{toutes} les bases en une seule fois.
+
+\subsection{Impact sur l'algorithme}
+
+L'acceptation différée exige des ordres \emph{stricts}. Les représentations compactes produisent :
+\begin{itemize}
+  \item des \emph{préordres complets} (pénalités, possibiliste, énoncés comparatifs) : il faut \emph{départager les
+  ex-aequo} ;
+  \item des \emph{ordres partiels} (CP-nets) : il faut choisir une \emph{extension linéaire}.
+\end{itemize}
+Ces deux opérations ne sont pas neutres :
+\begin{itemize}
+  \item \textbf{Stabilité.} Avec un départage fixé à l'avance, l'affectation obtenue est stable pour les préférences
+  départagées, donc \emph{faiblement stable} pour les préférences d'origine : aucun élève n'a
+  d'envie justifiée au sens strict.
+  \item \textbf{Efficacité.} Le départage arbitraire peut coûter en efficacité. Des « cycles d'amélioration
+  stable » permettent d'améliorer certains élèves sans créer d'envie justifiée~\cite{erdil2008}.
+  Un départage aléatoire \emph{unique} (même loterie pour toutes les écoles) donne en pratique de meilleurs
+  résultats qu'un départage \emph{multiple}~\cite{abdulkadiroglu2009}.
+  \item \textbf{Non-manipulabilité.} Avec un départage exogène, l'acceptation différée reste non manipulable pour
+  les élèves. Mais si le langage compact ne permet pas d'exprimer exactement les vraies
+  préférences, la notion de « déclaration sincère » devient ambiguë.
+  \item \textbf{Mesure de satisfaction.} Elle doit être adaptée : le rang $r$ devient l'indice de la
+  \emph{strate} de la partition $(E_1,\dots,E_k)$. Pour un ordre partiel, on peut utiliser le rang
+  dans l'extension linéaire choisie, ou la hauteur dans l'ordre, pour ne pas pénaliser un résultat
+  du seul fait d'un départage arbitraire.
+\end{itemize}
+
+\subsection{Impact sur la complexité}
+
+L'algorithme d'affectation garde le même coût : au plus $nm$ propositions. Le surcoût vient de la
+compilation et dépend de la représentation. Un point est essentiel : on ne travaille que sur les
+$m$ établissements \emph{réalisables} et non sur tout le produit cartésien, qui est de taille exponentielle.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+Représentation & Coût de la compilation pour un agent\\
+\midrule
+Pénalités / possibiliste & évaluer $|\Sigma|$ formules sur $m$ issues, puis trier : $O(m\,\|\Sigma\|+m\log m)$\\
+Énoncés comparatifs (optimiste) & au plus $m$ itérations de coût $O(|P|\,m)$ : $O(|P|\,m^2)$\\
+CP-net acyclique & tester une dominance est difficile en général~\cite{boutilier2004,goldsmith2008}, mais \emph{ordonner} un ensemble d'issues de manière cohérente avec le CP-net se fait en temps polynomial~\cite{boutilier2004}\\
+Départage des ex-aequo & $O(m\log m)$ par agent\\
+Fusion de $p$ bases (jury) & $O(p\cdot n\cdot\text{coût d'une distance locale})$ par école\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Le \emph{gain} est du côté de l'élicitation. Un classement explicite de $m$ écoles est l'un des $m!$
+ordres possibles, et sa saisie demande $m$ réponses. Une base de quelques formules ou un CP-net de quelques
+tables (au plus $\sum_X 2^{|Pa(X)|}$ lignes pour des variables binaires) suffit, quel que soit le
+nombre d'établissements. La contrepartie est une \emph{perte d'expressivité}, car tous les ordres ne sont pas
+représentables (le cours le rappelle pour les CP-nets), et un \emph{risque d'incohérence} des
+énoncés. L'algorithme de spécificité minimale détecte ce risque ($E_l=\emptyset$), et les méthodes de
+gestion de l'incohérence de la partie~2 permettent alors de le traiter.
+
+% =====================================================================
+\section{Discussion et limites}\label{sec:discussion}
+% =====================================================================
+
+\begin{itemize}
+  \item \textbf{Comparaison avec Boston.} Nous évaluons Boston en supposant que les élèves
+  déclarent leurs vraies préférences, ce qui le \emph{favorise}. Comme Boston est manipulable (cours), des
+  élèves stratèges classeraient en premier un vœu « sûr ». Les scores mesurés par rapport aux vraies
+  préférences seraient alors moins bons, et la perte serait concentrée sur les élèves les moins
+  bien informés.
+  \item \textbf{Mesure ordinale.} La formule~\eqref{eq:sat} suppose que chaque rang perdu « coûte » autant,
+  comme le score de Borda. Passer du 1\textsuperscript{er} au 2\textsuperscript{e} vœu n'est peut-être pas aussi grave que
+  passer du 10\textsuperscript{e} au 11\textsuperscript{e}. C'est pourquoi nous complétons la moyenne
+  par le minimum, le leximin et la distribution des rangs.
+  \item \textbf{Places vides.} Pour un établissement, une place vide vaut 0. C'est un choix : il
+  traduit le fait qu'une école non remplie n'atteint pas son objectif, mais il fait mécaniquement
+  baisser la satisfaction des écoles quand $\rho>1$.
+  \item \textbf{Efficacité.} Le nombre d'échanges bilatéraux avantageux n'est qu'une borne inférieure de la
+  perte d'efficacité, car des cycles d'échanges à plus de deux élèves sont aussi possibles.
+  \item \textbf{Modèle de préférences.} Le modèle « popularité + bruit » est simple et contrôlable, mais
+  synthétique : il ignore par exemple les préférences géographiques.
+\end{itemize}
+
+% =====================================================================
+\section{Conclusion}
+% =====================================================================
+
+Nous avons construit une chaîne complète, testée et reproductible, qui va de la génération des
+préférences à la mesure de la satisfaction des élèves et des établissements, autour de l'algorithme
+d'acceptation différée. Les expériences retrouvent les résultats théoriques connus :
+\begin{itemize}
+  \item stabilité ;
+  \item avantage du côté proposant, de l'ordre de $\ln n$ contre $n/\ln n$ dans le mariage
+  un-pour-un ;
+  \item quasi-unicité de l'affectation stable sur les marchés déséquilibrés.
+\end{itemize}
+Elles chiffrent aussi le prix de l'équité face à l'algorithme de Boston. L'extension proposée montre
+comment les représentations compactes du cours peuvent alléger considérablement la saisie des
+préférences. Elles ne modifient pas l'algorithme, mais posent la question du départage des
+ex-aequo, qui devient le nouveau point délicat du système.
+
+% =====================================================================
+\begin{thebibliography}{99}\small
+\bibitem{kaci} S.~Kaci. \emph{Aide à la décision}, supports de cours (parties 1 à 4), 2026-2027 ; voir aussi
+S.~Kaci, \emph{Working with Preferences: Less Is More}, Springer, 2011.
+\bibitem{gale1962} D.~Gale, L.~S.~Shapley. College admissions and the stability of marriage.
+\emph{American Mathematical Monthly}, 69(1):9--15, 1962.
+\bibitem{dubins1981} L.~E.~Dubins, D.~A.~Freedman. Machiavelli and the Gale-Shapley algorithm.
+\emph{American Mathematical Monthly}, 88(7):485--494, 1981.
+\bibitem{roth1982} A.~E.~Roth. The economics of matching: stability and incentives.
+\emph{Mathematics of Operations Research}, 7(4):617--628, 1982.
+\bibitem{roth1985} A.~E.~Roth. The college admissions problem is not equivalent to the marriage problem.
+\emph{Journal of Economic Theory}, 36(2):277--288, 1985.
+\bibitem{roth1986} A.~E.~Roth. On the allocation of residents to rural hospitals: a general property of
+two-sided matching markets. \emph{Econometrica}, 54(2):425--427, 1986.
+\bibitem{pittel1989} B.~Pittel. The average number of stable matchings.
+\emph{SIAM Journal on Discrete Mathematics}, 2(4):530--549, 1989.
+\bibitem{abdulkadiroglu2003} A.~Abdulkadiroğlu, T.~Sönmez. School choice: a mechanism design approach.
+\emph{American Economic Review}, 93(3):729--747, 2003.
+\bibitem{erdil2008} A.~Erdil, H.~Ergin. What's the matter with tie-breaking? Improving efficiency in school choice.
+\emph{American Economic Review}, 98(3):669--689, 2008.
+\bibitem{abdulkadiroglu2009} A.~Abdulkadiroğlu, P.~A.~Pathak, A.~E.~Roth. Strategy-proofness versus efficiency
+in matching with indifferences: redesigning the NYC high school match.
+\emph{American Economic Review}, 99(5):1954--1978, 2009.
+\bibitem{ashlagi2017} I.~Ashlagi, Y.~Kanoria, J.~D.~Leshno. Unbalanced random matching markets: the stark
+effect of competition. \emph{Journal of Political Economy}, 125(1):69--98, 2017.
+\bibitem{boutilier2004} C.~Boutilier, R.~I.~Brafman, C.~Domshlak, H.~H.~Hoos, D.~Poole. CP-nets: a tool for
+representing and reasoning with conditional ceteris paribus preference statements.
+\emph{Journal of Artificial Intelligence Research}, 21:135--191, 2004.
+\bibitem{goldsmith2008} J.~Goldsmith, J.~Lang, M.~Truszczyński, N.~Wilson. The computational complexity of
+dominance and consistency in CP-nets. \emph{Journal of Artificial Intelligence Research}, 33:403--432, 2008.
+\end{thebibliography}
+
+\appendix
+% =====================================================================
+\section{Reproduire les résultats}
+% =====================================================================
+Depuis le dossier \texttt{projet\_mariage\_stable} (Python $\ge$ 3.10) :
+\begin{verbatim}
+pip install -r requirements.txt
+python -m unittest -v                    # 25 tests
+python main.py exemple                   # exemple du cours, pas à pas
+python main.py generer -n 30 -m 5 --alpha 0.5 --graine 1 -o donnees/inst.json
+python main.py resoudre donnees/inst.json --algo tous
+python main.py experiences               # CSV + figures dans resultats/
+\end{verbatim}
+
+\end{document}
