@@ -7,7 +7,7 @@ Ce projet implémente et analyse l'**algorithme d'acceptation différée** de Ga
 3. **Mesure de la satisfaction** des élèves et des établissements (`satisfaction.py`), et vérification de la stabilité (`verification.py`).
 4. **Tests sur plusieurs jeux de données** : 5 plans d'expériences, 30 répétitions chacun avec des graines fixes (`experiences.py`).
 
-Le point 5 de l'énoncé (extension aux représentations compactes) est traité dans le rapport, sans implémentation, comme le demande l'énoncé.
+Le point 5 de l'énoncé (extension aux représentations compactes) est traité dans le rapport (section « Extension : représentations compactes des préférences »), sans implémentation, comme le demande l'énoncé.
 
 ## Installation
 
@@ -77,7 +77,8 @@ projet_mariage_stable/
 │   └── experiences.py            plan d'expériences, CSV, figures
 ├── tests/                        tests unitaires (unittest)
 ├── donnees/                      instances d'exemple
-└── resultats/                    sorties de « python main.py experiences »
+├── resultats/                    sorties de « python main.py experiences »
+└── rapport/                      source LaTeX du rapport (rapport.tex) et ses figures
 ```
 
 ## Mesures de satisfaction (résumé)

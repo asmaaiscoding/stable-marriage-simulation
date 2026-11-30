@@ -96,7 +96,8 @@ du travail.
 \subsection{Données du problème}
 
 On considère un ensemble d'élèves $I=\{i_1,\dots,i_n\}$ et un ensemble d'établissements
-(ou écoles) $S=\{s_1,\dots,s_m\}$. Comme dans le cours, chaque école $s$ a une
+(ou écoles) $S=\{s_1,\dots,s_m\}$. L'énoncé parle d'\emph{étudiants} ; nous employons le terme
+\emph{élèves} du cours « Algorithmes d'affectation », les deux désignant ici la même chose. Comme dans le cours, chaque école $s$ a une
 \emph{capacité d'accueil} $q_s\in\mathbb{N}$.
 \begin{itemize}
   \item Chaque élève $i$ soumet une liste ordonnée de \emph{vœux}, par exemple
@@ -576,8 +577,10 @@ environ 87\,000 propositions pour 400\,000 possibles (figure~\ref{fig:f4}). Il c
 comme $n^2$, ce qui est cohérent avec $nm=n^2/10$. L'implémentation traite 2\,000 élèves et
 200 écoles en environ 0,3 s (AD-élèves). AD-écoles est plus lente, car elle demande beaucoup
 plus d'étapes : 2\,950 contre 680. Les temps dépendent de la machine ; c'est pourquoi le nombre
-de propositions est l'indicateur de coût que nous privilégions. Les indicateurs de satisfaction
-restent stables quand $n$ augmente (environ 0,75 à 0,79 pour les élèves) : ils sont bien normalisés.
+de propositions est l'indicateur de coût que nous privilégions. Dès $n=100$, les indicateurs de
+satisfaction restent stables quand $n$ augmente (environ 0,75 à 0,79 pour les élèves) : ils sont bien
+normalisés. Ils sont plus élevés pour les très petites instances, qui n'ont que $m=n/10\le5$ écoles :
+pour $n=10$, il n'y a qu'une seule école et tout le monde obtient son premier (et unique) vœu.
 
 \subsection{E4 — Mariage un-pour-un et comparaison avec la théorie}
 
@@ -625,8 +628,9 @@ Limiter le nombre de vœux laisse de nombreux élèves sans affectation alors qu
   \item avec 10 vœux, 10\,\%.
 \end{itemize}
 Les deux variantes de l'acceptation différée deviennent presque identiques : l'affectation stable
-est unique dans 97\,\% des instances pour $k\le3$, contre 23\,\% avec des listes complètes. Boston laisse
-systématiquement un peu plus d'élèves non affectés : 34\,\% contre 32\,\% pour $k=5$. Un élève refusé
+est unique dans au moins 97\,\% des instances pour $k\le3$ (et toujours pour $k=1$, où chaque école
+garde simplement ses meilleurs candidats), contre 23\,\% avec des listes complètes. Pour
+$2\le k\le10$, Boston laisse un peu plus d'élèves non affectés : 34\,\% contre 32\,\% pour $k=5$. Un élève refusé
 à son premier vœu arrive trop tard sur ses vœux suivants, déjà remplis. Avec des listes courtes,
 les élèves ont donc intérêt à inclure des vœux « sûrs ». Sous Boston, cela devient même une stratégie
 de manipulation.
