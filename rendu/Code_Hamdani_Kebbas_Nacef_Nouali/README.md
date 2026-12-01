@@ -65,9 +65,12 @@ Les listes sont ordonnées du plus préféré au moins préféré : ce sont des 
 ## Structure du code
 
 ```
-projet_mariage_stable/
+Code_Hamdani_Kebbas_Nacef_Nouali/
 ├── main.py                       interface en ligne de commande
+├── README.md                     ce fichier
+├── requirements.txt              dépendances (matplotlib)
 ├── mariage_stable/
+│   ├── __init__.py
 │   ├── modele.py                 classe Instance (+ validation, JSON, rangs inversés)
 │   ├── generation.py             générateur « popularité + bruit » et exemple du cours
 │   ├── acceptation_differee.py   Gale-Shapley : élèves ou écoles proposants
@@ -75,10 +78,26 @@ projet_mariage_stable/
 │   ├── verification.py           réalisabilité, paires bloquantes, échanges avantageux
 │   ├── satisfaction.py           mesures individuelles et agrégées
 │   └── experiences.py            plan d'expériences, CSV, figures
-├── tests/                        tests unitaires (unittest)
-├── donnees/                      instances d'exemple
-├── resultats/                    sorties de « python main.py experiences »
-└── rapport/                      source LaTeX du rapport (rapport.tex) et ses figures
+├── tests/
+│   ├── __init__.py
+│   ├── test_algorithmes.py       tests des algorithmes (stabilité, force brute, manipulation)
+│   └── test_mesures.py           tests du générateur, du modèle et de la satisfaction
+├── donnees/
+│   ├── exemple_cours.json        exemple du cours (3 élèves, 3 écoles)
+│   └── instance_demo.json        petite instance de démonstration (12 élèves, 3 écoles)
+└── resultats/                    sorties de « python main.py experiences »
+    ├── resultats_bruts.csv
+    ├── resultats_resume.csv
+    ├── distribution_rangs.csv
+    └── figures/
+        ├── f1_correlation_satisfaction.pdf
+        ├── f2_stabilite_efficacite.pdf
+        ├── f3_capacite.pdf
+        ├── f4_taille.pdf
+        ├── f5_mariage_theorie.pdf
+        ├── f6_troncature.pdf
+        ├── f7_distribution_rangs.pdf
+        └── f8_unicite.pdf
 ```
 
 ## Mesures de satisfaction (résumé)
