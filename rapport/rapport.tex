@@ -6,7 +6,14 @@
 % =====================================================================
 \documentclass[11pt,a4paper]{article}
 
-\usepackage{fontspec}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
 \usepackage[french]{babel}
 \usepackage[margin=2.4cm]{geometry}
 \usepackage{amsmath,amssymb,amsthm}
@@ -16,7 +23,7 @@
 \usepackage{caption}
 \usepackage{enumitem}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,babel}
 \usepackage[ruled,vlined,linesnumbered]{algorithm2e}
 \SetKwInput{Entree}{Entrées}
 \SetKwInput{Sortie}{Sortie}
@@ -38,7 +45,12 @@
 \title{\textbf{Analyse de l'algorithme du mariage stable}\\[4pt]
 \large Projet du module « Aide à la décision » — 2026-2027}
 \author{Hamdani Ibrahim \\ Kebbas Mohammed \\ Nacef Salah-Eddine \\ Nouali Asmaa\\\small Enseignante : Souhila Kaci}
-\date{1\textsuperscript{er} décembre 2026}
+\date{}
+
+% Résumé sur toute la largeur du texte
+\renewenvironment{abstract}
+  {\par\small\begin{center}\bfseries\abstractname\end{center}\par}
+  {\par}
 
 \begin{document}
 \maketitle
